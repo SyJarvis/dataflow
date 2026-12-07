@@ -73,6 +73,20 @@ def existing_repos(dirpath: Path) -> set[str]:
     return out
 
 
+def resolve_artifact(root: Path, artifact: str) -> Path:
+    """``root/artifact``; if missing, retry with trailing dots stripped from the
+    repo directory (names like ``Snake_Game.`` were stored as ``Snake_Game``)."""
+    src = root / artifact
+    if src.exists():
+        return src
+    parts = artifact.split("/")
+    if len(parts) >= 3 and parts[-2].endswith("."):
+        alt = root / "/".join([*parts[:-2], parts[-2].rstrip("."), parts[-1]])
+        if alt.exists():
+            return alt
+    return src
+
+
 def _git(args, cwd=None, timeout=3600):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_CONFIG_NOSYSTEM="1")
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
@@ -162,7 +176,7 @@ def convert_one(row: dict, root: Path, out: Path, tmp_root: Path, verify: bool, 
     repo_path = repo_path_of(row)
     owner, repo = repo_path.split("/")
     final = out / owner / f"{repo}_HEAD.tar.gz"
-    src = root / row["artifact"]
+    src = resolve_artifact(root, row["artifact"])
     kind = kind_of(row["artifact"])
     rec = {"repo_id": row.get("repo_id", ""), "repo_path": repo_path, "artifact": row["artifact"],
            "kind": kind, "status": "", "rev_used": "", "in_bytes": "", "out_bytes": "",

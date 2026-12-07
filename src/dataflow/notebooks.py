@@ -10,6 +10,7 @@ Stack v3 official behaviour:
 from __future__ import annotations
 
 import json
+import re
 
 from .models import FileRecord, StageStats
 
@@ -18,6 +19,10 @@ _VOLATILE_NB_KEYS = {
     "kernel_spec", "language_info", "nbformat", "nbformat_minor",
 }
 _VOLATILE_META_KEYS = {"collapsed", "scrolled", "deletable", "editable", "raw_mimetype"}
+
+
+# In a Python str every surrogate code point is unpaired (pairs decode to one char).
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def clean_notebook(text: str, cfg: dict) -> str | None:
@@ -59,7 +64,10 @@ def clean_notebook(text: str, cfg: dict) -> str | None:
         # nbformat's on-disk style (indent=1, one source line per JSON string).
         # This step now runs *before* the quality filter, so a single-line
         # dump would trip the 1000-char max line length rule for every notebook.
-        return json.dumps(nb, ensure_ascii=False, indent=1) + "\n"
+        out = json.dumps(nb, ensure_ascii=False, indent=1) + "\n"
+        # JSON escapes like "\udcca" decode to lone surrogates, which cannot be
+        # written as UTF-8 later (shard/output writes crash); map them to U+FFFD.
+        return _LONE_SURROGATE.sub("\ufffd", out)
     except (TypeError, ValueError):
         return None
 
